@@ -4,7 +4,8 @@
 // its lane, or the enemy hero when the lane is open. Damage is computed from a snapshot, so
 // a unit slain this Clash still lands its own blow — trades are honest and planning around
 // the face-up hands is the whole game. Shield negates one hit, Venom kills anything it
-// wounds, Pierce spills excess damage onto the hero.
+// wounds, Pierce spills excess damage onto the hero, Drain heals the attacker's hero for
+// the damage dealt, and Bramble stings the attacker back for 1.
 
 import { CARD_BY_ID, LANE_ORDER } from './cards.js';
 import { OPPONENTS } from './campaign.js';
@@ -51,13 +52,16 @@ export function resolveClash(state) {
   }
 
   const heroDamage = { player: 0, opponent: 0 };
+  const drainHeal = { player: 0, opponent: 0 };
   const venomStruck = new Set();
   const thornmailHits = [];
+  const brambleHits = [];
 
   for (const hit of attacks) {
     const attackerName = CARD_BY_ID[hit.attacker.cardId].name;
     if (!hit.target) {
       heroDamage[hit.foe] += hit.amount;
+      if (hit.attacker.keywords.includes('drain')) drainHeal[hit.side] += hit.amount;
       events.push({
         type: 'heroHit', lane: hit.lane, side: hit.side, foe: hit.foe,
         uid: hit.attacker.uid, amount: hit.amount,
@@ -80,6 +84,10 @@ export function resolveClash(state) {
     }
     const hpBefore = target.hp;
     target.hp -= hit.amount;
+    if (hit.attacker.keywords.includes('drain') && hit.amount > 0) {
+      drainHeal[hit.side] += Math.min(hit.amount, Math.max(0, hpBefore));
+    }
+    if (target.keywords.includes('bramble') && hit.amount > 0) brambleHits.push(hit);
     if (hit.attacker.keywords.includes('venom') && hit.amount > 0) venomStruck.add(target.uid);
     events.push({
       type: 'unitHit', lane: hit.lane, side: hit.side, foe: hit.foe,
@@ -110,6 +118,19 @@ export function resolveClash(state) {
     }
   }
 
+  // Bramble stings back: 1 damage to each attacker that wounded a brambled unit.
+  for (const hit of brambleHits) {
+    const attacker = hit.attacker;
+    if (attacker.shield) {
+      attacker.shield = false;
+      events.push({ type: 'shieldPop', lane: hit.lane, side: hit.side, uid: attacker.uid });
+      continue;
+    }
+    attacker.hp -= 1;
+    events.push({ type: 'bramble', lane: hit.lane, side: hit.side, uid: attacker.uid, amount: 1 });
+    log(state, `🌵 Bramble stings ${CARD_BY_ID[attacker.cardId].name} for 1.`);
+  }
+
   // Sable's thornmail answers hero strikes.
   for (const unit of thornmailHits) {
     if (unit.shield) { unit.shield = false; continue; }
@@ -123,6 +144,18 @@ export function resolveClash(state) {
       state[side].heroHp -= heroDamage[side];
       const dealer = side === 'player' ? 'opponent' : 'player';
       state[dealer].stats.damageDealt += heroDamage[side];
+    }
+  }
+
+  // Drain returns the stolen health to the attacker's hero (never above maximum).
+  for (const side of ['player', 'opponent']) {
+    if (drainHeal[side] > 0 && state[side].heroHp > 0) {
+      const healed = Math.min(drainHeal[side], state[side].maxHeroHp - state[side].heroHp);
+      if (healed > 0) {
+        state[side].heroHp += healed;
+        events.push({ type: 'heal', side, amount: healed, source: 'drain' });
+        log(state, `🩸 Drain: ${side === 'player' ? 'you heal' : 'opponent heals'} ${healed}.`);
+      }
     }
   }
 

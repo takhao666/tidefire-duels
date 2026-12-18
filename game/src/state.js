@@ -43,7 +43,7 @@ function makeSide(heroHp, deck) {
  * Create a fresh duel. `opponentIndex` picks the campaign duelist, `difficulty` the AI tier,
  * `seed` makes the shuffle (and therefore the whole duel) reproducible.
  */
-export function createGame({ opponentIndex = 0, difficulty = 'normal', seed = 1 } = {}) {
+export function createGame({ opponentIndex = 0, difficulty = 'normal', seed = 1, playerDeck = null, mulligan = false } = {}) {
   const opponent = OPPONENTS[opponentIndex];
   const tier = DIFFICULTIES[difficulty] || DIFFICULTIES.normal;
   const state = {
@@ -55,12 +55,22 @@ export function createGame({ opponentIndex = 0, difficulty = 'normal', seed = 1 
     player: null, opponent: null,
   };
   const rng = () => rand(state);
-  state.player = makeSide(PLAYER_HERO.heroHp + tier.playerHpBonus, shuffled(state, PLAYER_DECK));
+  state.player = makeSide(PLAYER_HERO.heroHp + tier.playerHpBonus, shuffled(state, playerDeck && playerDeck.length ? playerDeck : PLAYER_DECK));
   state.opponent = makeSide(opponent.heroHp + tier.heroHpBonus, shuffled(state, buildOpponentDeck(opponent.bias, rng, opponentIndex)));
   drawCards(state, 'player', STARTING_HAND);
   drawCards(state, 'opponent', STARTING_HAND);
   log(state, `⚔️ ${opponent.name} accepts your challenge. Hands are face-up — plan around theirs.`);
-  startRound(state);
+  if (mulligan) {
+    // The opponent quietly swaps away its most expensive openers; the player chooses in the UI.
+    state.phase = 'mulligan';
+    const pricey = state.opponent.hand
+      .map((id, i) => ({ i, cost: CARD_BY_ID[id].cost }))
+      .filter((x) => x.cost >= 6).slice(0, 3).map((x) => x.i);
+    if (pricey.length) applyMulligan(state, 'opponent', pricey);
+    log(state, '🃏 Mulligan: swap any cards you do not want in your opening hand.');
+  } else {
+    startRound(state);
+  }
   return state;
 }
 
@@ -90,6 +100,32 @@ export function drawCards(state, side, count) {
 }
 
 /** Begin a round: energy grows by one (cap 10), refills, both sides draw, passives tick. */
+/**
+ * Swap the chosen opening-hand cards back into the deck and draw replacements.
+ * One mulligan per duel: the UI confirms once, then startRound begins round 1.
+ */
+export function applyMulligan(state, side, indices) {
+  const who = state[side];
+  const chosen = [...new Set(indices)].filter((i) => i >= 0 && i < who.hand.length)
+    .sort((a, b) => b - a);
+  const returned = chosen.map((i) => who.hand.splice(i, 1)[0]);
+  who.deck.push(...returned);
+  who.deck = shuffled(state, who.deck);
+  drawCards(state, side, returned.length);
+  if (returned.length) {
+    log(state, `🔀 ${side === 'player' ? 'You swap' : 'Opponent swaps'} ${returned.length} card${returned.length === 1 ? '' : 's'} in the mulligan.`);
+  }
+  return returned.length;
+}
+
+/** Confirm the player's mulligan and open round 1. */
+export function confirmMulligan(state, indices) {
+  if (state.phase !== 'mulligan') return 0;
+  const swapped = applyMulligan(state, 'player', indices);
+  startRound(state);
+  return swapped;
+}
+
 export function startRound(state) {
   state.round += 1;
   state.phase = 'deploy';
@@ -104,6 +140,18 @@ export function startRound(state) {
   if ((passive === 'undertow' || passive === 'ascendant') && state.round > 1) {
     state.opponent.heroHp = Math.min(state.opponent.maxHeroHp, state.opponent.heroHp + 1);
     log(state, '🌊 The deep mends your opponent for 1.');
+  }
+  if (state.round > 1) {
+    for (const lane of LANE_ORDER) {
+      for (const side of ['player', 'opponent']) {
+        for (const unit of state.lanes[lane][side]) {
+          if (unit.keywords.includes('growth')) {
+            unit.atk += 1; unit.hp += 1; unit.maxHp += 1;
+            log(state, `🌱 Growth: ${CARD_BY_ID[unit.cardId].name} grows to ${unit.atk}/${unit.hp}.`);
+          }
+        }
+      }
+    }
   }
   log(state, `— Round ${state.round} · energy ${state.player.maxEnergy} —`);
 }

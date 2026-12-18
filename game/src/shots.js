@@ -1,10 +1,11 @@
-// Tidefire Duels — deterministic screenshot scenes (?shot=title|battle|victory|defeat).
+// Tidefire Duels — deterministic screenshot scenes (?shot=title|draft|battle|clash|mulligan|codex|victory|defeat).
 //
 // Each scene is staged through the real rules (cards actually played into lanes, real log
 // lines, real stats) from a fixed seed, so the same URL always renders the same frame and
 // the screenshots show the game as it genuinely looks mid-duel — never a mock-up.
 
 import { createGame, playCard } from './state.js';
+import { createDraft, draftPick } from './draft.js';
 
 /** A rich mid-duel position: full lanes, both hands face-up, lethal math on the table. */
 function stagedBattle(seed) {
@@ -20,10 +21,10 @@ function stagedBattle(seed) {
     cardIds.forEach((_, i) => playCard(game, side, 0, lanes[i]));
   };
   deploy('opponent',
-    ['ember-hound', 'ember-duelist', 'tide-serpent', 'thorn-widow', 'ember-warden'],
+    ['ember-hound', 'ember-duelist', 'tide-serpent', 'thorn-widow', 'ember-bulwark'],
     ['ember', 'ember', 'tide', 'thorn', 'tide']);
   deploy('player',
-    ['ember-phoenix', 'tide-guardian', 'thorn-stag', 'thorn-fox', 'tide-oracle'],
+    ['ember-phoenix', 'tide-jelly', 'thorn-briar', 'thorn-fox', 'ember-leech'],
     ['ember', 'tide', 'thorn', 'thorn', 'tide']);
 
   // A couple of wounds from earlier Clashes.
@@ -35,8 +36,8 @@ function stagedBattle(seed) {
   game.opponent.heroHp = 17;
   game.player.energy = 5; game.player.maxEnergy = 7;
   game.opponent.energy = 7; game.opponent.maxEnergy = 7;
-  game.player.hand = ['ember-dragon', 'tide-wave', 'thorn-archer', 'ember-bolt', 'tide-medic'];
-  game.opponent.hand = ['ember-herald', 'thorn-volley', 'tide-squire', 'ember-imp'];
+  game.player.hand = ['ember-dragon', 'tide-maelstrom', 'thorn-sapling', 'ember-meteor', 'tide-jelly'];
+  game.opponent.hand = ['ember-herald', 'thorn-overgrowth', 'tide-kelp', 'ember-revenant'];
   game.player.deck = game.player.deck.slice(0, 9);
   game.opponent.deck = game.opponent.deck.slice(0, 11);
   game.player.playedElements = ['ember'];
@@ -50,6 +51,8 @@ function baseUi(seed) {
     screen: 'title', game: null, opponentIndex: 2, difficulty: 'normal',
     selectedHand: null, busy: false, helpOpen: false, muted: false,
     message: '', campaignProgress: 2, seed,
+    draft: null, draftedDeck: null, codexFilter: 'all', mulliganSel: [],
+    clashBanner: false, clashFx: [],
   };
 }
 
@@ -61,6 +64,39 @@ export function stageShot(name, seed = 7) {
     ui.game = stagedBattle(seed);
     ui.selectedHand = 0; // Caldera Dragon selected: lanes glow as targets
     ui.message = 'Caldera Dragon selected — click a lane (Q/W/E). Ember lane grants home +1⚔ and Resonance +1⚔!';
+    return ui;
+  }
+  if (name === 'draft') {
+    ui.screen = 'draft';
+    ui.draft = createDraft(seed);
+    // Stage a genuine mid-draft: seven real picks already made.
+    for (let i = 0; i < 7; i += 1) draftPick(ui.draft, i % 3);
+    return ui;
+  }
+  if (name === 'codex') {
+    ui.screen = 'codex';
+    return ui;
+  }
+  if (name === 'mulligan') {
+    ui.screen = 'battle';
+    ui.game = createGame({ opponentIndex: 2, difficulty: 'normal', seed, mulligan: true });
+    ui.mulliganSel = [0, 3];
+    return ui;
+  }
+  if (name === 'clash') {
+    ui.screen = 'battle';
+    ui.game = stagedBattle(seed);
+    ui.busy = true;
+    ui.clashBanner = true;
+    ui.message = '⚔️ The Clash — every lane strikes at once! Drain heals, Bramble stings back.';
+    ui.clashFx = [
+      { text: '-6', x: 205, y: 235, className: 'damage' },
+      { text: '-5', x: 520, y: 400, className: 'damage' },
+      { text: '+3 ♥', x: 170, y: 585, className: 'heal' },
+      { text: '-4', x: 835, y: 235, className: 'damage' },
+      { text: '☠️', x: 835, y: 405, className: 'damage' },
+      { text: '-1 🌵', x: 665, y: 235, className: 'buff' },
+    ];
     return ui;
   }
   if (name === 'victory' || name === 'defeat') {

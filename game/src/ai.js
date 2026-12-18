@@ -9,7 +9,7 @@ import { CARD_BY_ID, LANE_ORDER } from './cards.js';
 import { cloneState, playBlocker, playCard, rand } from './state.js';
 import { previewHeroDamage } from './combat.js';
 
-const KEYWORD_VALUE = { shield: 1.6, venom: 1.8, pierce: 1.2, rally: 0.8, draw: 1.4, mend: 1.2 };
+const KEYWORD_VALUE = { shield: 1.6, venom: 1.8, pierce: 1.2, rally: 0.8, draw: 1.4, mend: 1.2, drain: 1.5, bramble: 1.1, growth: 1.7 };
 
 function unitValue(unit) {
   let value = unit.atk * 1.25 + unit.hp;

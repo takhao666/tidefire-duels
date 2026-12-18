@@ -1,6 +1,6 @@
 // Tidefire Duels — the card pool.
 //
-// Thirty-six original cards, twelve per element. Ember hits hard and fast, Tide endures and
+// Forty-eight original cards, sixteen per element. Ember hits hard and fast, Tide endures and
 // draws, Thorn grows and poisons. Every card is data only: the rules that interpret keywords
 // and spell effects live in state.js / combat.js, and the procedural artwork keyed by `art`
 // lives in art.js, so balance tweaks never touch rendering code.
@@ -12,6 +12,9 @@
 //   draw   — on play, draw a card
 //   mend   — on play, heal your hero for 3
 //   pierce — excess combat damage past a slain defender strikes the enemy hero
+//   drain  — combat damage this unit deals heals its hero for that much
+//   bramble— when this unit takes combat damage, the attacker takes 1 back
+//   growth — at the start of each round, this unit gains +1 attack and +1 health
 
 export const ELEMENTS = {
   ember: { id: 'ember', name: 'Ember', icon: '🔥', hue: '#ff7a3c', deep: '#7a2408' },
@@ -28,6 +31,9 @@ export const KEYWORD_INFO = {
   draw: { name: 'Draw', text: 'On play: draw a card.' },
   mend: { name: 'Mend', text: 'On play: heal your hero for 3.' },
   pierce: { name: 'Pierce', text: 'Excess damage past a slain defender hits the hero.' },
+  drain: { name: 'Drain', text: 'Combat damage it deals heals your hero for that much.' },
+  bramble: { name: 'Bramble', text: 'When damaged in combat, the attacker takes 1 back.' },
+  growth: { name: 'Growth', text: 'At the start of each round, gains +1 attack and +1 health.' },
 };
 
 const U = (id, name, element, cost, atk, hp, rarity, keywords, art, flavor) => ({
@@ -52,6 +58,10 @@ export const CARDS = [
   S('ember-bolt', 'Searing Bolt', 'ember', 2, 'common', { kind: 'damageLane', amount: 3 }, 'Deal 3 damage to enemy units in a lane.', 'bolt', 'Aim at the lane. The lane knows.'),
   S('ember-rain', 'Cinder Rain', 'ember', 4, 'rare', { kind: 'damageAll', amount: 2 }, 'Deal 2 damage to ALL enemy units.', 'rain', 'Weather, weaponised.'),
   S('ember-surge', 'Kindled Fury', 'ember', 3, 'rare', { kind: 'buffLane', atk: 2, hp: 0 }, 'Friendly units in a lane gain +2 attack.', 'surge', 'Anger, shared evenly.'),
+  U('ember-leech', 'Cinder Leech', 'ember', 2, 2, 3, 'rare', ['drain'], 'leech', 'It drinks warmth and returns it, with interest.'),
+  U('ember-bulwark', 'Ember Bulwark', 'ember', 3, 1, 6, 'common', ['bramble'], 'bulwark', 'A wall that bites back.'),
+  U('ember-revenant', 'Pyre Revenant', 'ember', 4, 3, 4, 'rare', ['growth'], 'revenant', 'Every round it remembers another grudge.'),
+  S('ember-meteor', 'Meteor Call', 'ember', 5, 'epic', { kind: 'damageLane', amount: 5 }, 'Deal 5 damage to enemy units in a lane.', 'meteor', 'The sky keeps one in reserve.'),
 
   // ---- Tide: endurance, draw, mend ----
   U('tide-sprite', 'Mist Sprite', 'tide', 1, 1, 3, 'common', [], 'sprite', 'Mostly weather, partly opinion.'),
@@ -66,6 +76,10 @@ export const CARDS = [
   S('tide-wave', 'Crushing Wave', 'tide', 3, 'common', { kind: 'damageLane', amount: 2, healHero: 2 }, 'Deal 2 to enemy units in a lane. Heal your hero 2.', 'wave', 'It gives as it takes.'),
   S('tide-bounty', 'Sunken Bounty', 'tide', 2, 'rare', { kind: 'drawCards', amount: 2 }, 'Draw 2 cards.', 'bounty', 'Someone else\'s treasure, now yours.'),
   S('tide-aegis', 'Aegis of Foam', 'tide', 3, 'rare', { kind: 'shieldLane', hp: 2 }, 'Friendly units in a lane gain Shield and +2 health.', 'aegis', 'Foam, hardened by resolve.'),
+  U('tide-kelp', 'Kelp Warden', 'tide', 2, 1, 5, 'common', ['bramble'], 'kelp', 'Grab the kelp. The kelp grabs back.'),
+  U('tide-jelly', 'Moonjelly', 'tide', 3, 2, 5, 'rare', ['drain'], 'jelly', 'It glows with borrowed moonlight and stolen health.'),
+  U('tide-reef', 'Reef Titan', 'tide', 5, 2, 8, 'rare', ['growth'], 'reef', 'A reef that decided to walk. Slowly, then all at once.'),
+  S('tide-maelstrom', 'Maelstrom', 'tide', 5, 'epic', { kind: 'damageAll', amount: 3 }, 'Deal 3 damage to ALL enemy units.', 'maelstrom', 'Every lane drains into the same mouth.'),
 
   // ---- Thorn: venom, growth, rally ----
   U('thorn-sprout', 'Thorn Sprout', 'thorn', 1, 1, 2, 'common', ['venom'], 'sprout', 'Small. Sharp. Patient.'),
@@ -80,6 +94,10 @@ export const CARDS = [
   S('thorn-volley', 'Thorn Volley', 'thorn', 3, 'common', { kind: 'damageLane', amount: 3 }, 'Deal 3 damage to enemy units in a lane.', 'volley', 'A thousand tiny arguments.'),
   S('thorn-bloom', 'Wild Bloom', 'thorn', 3, 'rare', { kind: 'buffLane', atk: 1, hp: 2 }, 'Friendly units in a lane gain +1 attack and +2 health.', 'bloom', 'Spring, arriving all at once.'),
   S('thorn-snare', 'Root Snare', 'thorn', 4, 'epic', { kind: 'destroyWeakest' }, 'Destroy the weakest enemy unit in a lane.', 'snare', 'The ground itself objects.'),
+  U('thorn-briar', 'Briarback Boar', 'thorn', 3, 2, 6, 'common', ['bramble'], 'briar', 'Charging it is a decision you make once.'),
+  U('thorn-grave', 'Gravebloom Witch', 'thorn', 4, 3, 5, 'rare', ['drain'], 'gravewitch', 'She tends the graveyard. It tends her back.'),
+  U('thorn-sapling', 'Sapling Titan', 'thorn', 5, 3, 7, 'rare', ['growth'], 'sapling', 'Plant it today. Hide behind it tomorrow.'),
+  S('thorn-overgrowth', 'Overgrowth', 'thorn', 4, 'rare', { kind: 'buffLane', atk: 2, hp: 2 }, 'Friendly units in a lane gain +2 attack and +2 health.', 'overgrowth', 'The lane becomes a forest with opinions.'),
 ];
 
 export const CARD_BY_ID = Object.fromEntries(CARDS.map((c) => [c.id, c]));
@@ -87,10 +105,10 @@ export const CARD_BY_ID = Object.fromEntries(CARDS.map((c) => [c.id, c]));
 // The player's curated 24-card deck: a curve across all three elements so every lane matters.
 export const PLAYER_DECK = [
   'ember-imp', 'tide-sprite', 'thorn-sprout',
-  'ember-hound', 'tide-squire', 'thorn-fox', 'tide-bounty',
-  'ember-duelist', 'tide-oracle', 'thorn-archer', 'ember-bolt', 'tide-medic', 'thorn-druid',
-  'ember-phoenix', 'tide-serpent', 'thorn-stag', 'thorn-widow', 'tide-wave', 'thorn-volley',
-  'ember-herald', 'tide-guardian', 'thorn-champion',
+  'ember-hound', 'tide-kelp', 'thorn-fox', 'tide-bounty',
+  'ember-leech', 'tide-oracle', 'thorn-briar', 'ember-bolt', 'tide-jelly', 'thorn-druid',
+  'ember-phoenix', 'ember-revenant', 'thorn-stag', 'thorn-grave', 'tide-wave', 'thorn-volley',
+  'ember-herald', 'tide-guardian', 'thorn-sapling',
   'thorn-ancient', 'ember-dragon',
 ];
 

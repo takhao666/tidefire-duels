@@ -11,6 +11,7 @@ import { cardArt, portraitArt } from './art.js';
 import { emberField } from './effects.js';
 import { previewHeroDamage } from './combat.js';
 import { resonanceReady } from './state.js';
+import { DRAFT_PICKS, draftSummary } from './draft.js';
 
 let artUid = 0;
 const nextUid = () => { artUid += 1; return artUid; };
@@ -23,18 +24,19 @@ export function esc(text) {
 
 const KEYWORD_ICON = {
   shield: '🛡️', venom: '☠️', rally: '📯', draw: '🃏', mend: '💚', pierce: '🏹',
+  drain: '🩸', bramble: '🌵', growth: '🌱',
 };
 
 /** A full hand card: cost gem, art, rules text, keyword chips, attack/health badges. */
-export function cardHTML(card, { selected = false, affordable = true, keyHint = null, resonance = false } = {}) {
+export function cardHTML(card, { selected = false, affordable = true, keyHint = null, resonance = false, action = 'select-card', extraClass = '' } = {}) {
   const el = ELEMENTS[card.element];
   const chips = card.keywords.map((k) => `<span class="kw-chip" title="${esc(KEYWORD_INFO[k].text)}">${KEYWORD_ICON[k]} ${KEYWORD_INFO[k].name}</span>`).join('');
   const stats = card.type === 'unit'
     ? `<span class="stat atk" title="Attack">⚔ ${card.atk}</span><span class="stat hp" title="Health">♥ ${card.hp}</span>`
     : '<span class="stat spell-tag">✦ SPELL</span>';
-  return `<button type="button" class="card rarity-${card.rarity} element-${card.element}`
+  return `<button type="button" class="card rarity-${card.rarity} element-${card.element}${extraClass ? ` ${extraClass}` : ''}`
     + `${selected ? ' selected' : ''}${affordable ? '' : ' unaffordable'}" `
-    + `data-action="select-card" data-card="${card.id}" aria-label="${esc(card.name)}, cost ${card.cost}">`
+    + `data-action="${action}" data-card="${card.id}" aria-label="${esc(card.name)}, cost ${card.cost}">`
     + `<span class="card-head"><span class="cost-gem">${card.cost}</span>`
     + `<span class="card-name">${esc(card.name)}</span>`
     + (keyHint ? `<span class="key-hint">${keyHint}</span>` : '')
@@ -189,8 +191,9 @@ export function titleHTML(ui) {
     + `out-plan, out-deploy, and bring the hero down.</p>`
     + `<ul class="feature-list">`
     + `<li>🔥🌊🌿 <b>Home-lane bonus</b> and same-element <b>Resonance</b> combos</li>`
-    + `<li>🛡️☠️🏹 Six keywords: Shield, Venom, Rally, Draw, Mend, Pierce</li>`
+    + `<li>🛡️☠️🩸 Nine keywords: Shield, Venom, Rally, Draw, Mend, Pierce, Drain, Bramble, Growth</li>`
     + `<li>👁 <b>Face-up hands</b> — lethal math is always on the table</li>`
+    + `<li>🎴 <b>Draft mode</b> — 12 picks build your own 24-card deck · 🃏 opening <b>mulligan</b></li>`
     + `<li>⌨️ Mouse or keys 1–8 · Q/W/E lanes · Space to clash · H help</li></ul>`
     + `<div class="featured-cards">${featured}</div>`
     + `</section>`
@@ -200,6 +203,8 @@ export function titleHTML(ui) {
     + `<p class="difficulty-blurb">${esc(DIFFICULTIES[ui.difficulty].blurb)}</p>`
     + `<div class="title-actions">`
     + `<button type="button" class="start-duel" data-action="start">⚔️ Start Duel</button>`
+    + `<button type="button" class="draft-btn" data-action="open-draft">🎴 Draft a Deck</button>`
+    + `<button type="button" class="ghost-btn" data-action="open-codex">📖 Codex · ${CARDS.length}</button>`
     + `<button type="button" class="ghost-btn" data-action="help">❓ How to play</button>`
     + `<button type="button" class="ghost-btn" data-action="mute">${ui.muted ? '🔇 Sound off' : '🔊 Sound on'}</button>`
     + `</div></section></div>`;
@@ -248,7 +253,9 @@ export function helpHTML() {
     + `<h3>Combos</h3><ul>`
     + `<li><b>Home lane:</b> a unit in its own element's lane gains +1⚔.</li>`
     + `<li><b>Resonance:</b> your second card of an element each round gains +1 (attack or effect).</li>`
-    + `<li>Empty deck? Drawing deals escalating <b>fatigue</b> damage.</li></ul></div>`
+    + `<li>Empty deck? Drawing deals escalating <b>fatigue</b> damage.</li>`
+    + `<li><b>Mulligan:</b> before round 1, swap any opening cards once — your opponent does the same with its priciest cards.</li>`
+    + `<li><b>Draft:</b> 12 picks of 1-from-3, each pick adds 2 copies — a 24-card deck of your own design, one reroll included.</li></ul></div>`
     + `<div><h3>Keyword glossary</h3><ul>${glossary}</ul>`
     + `<h3>Controls</h3><ul>`
     + `<li>🖱️ Click a card, then click a lane.</li>`
@@ -259,13 +266,102 @@ export function helpHTML() {
 }
 
 /** Render the whole stage for the current ui state. */
+/** Draft screen: three face-up offers, the deck taking shape, curve and element split. */
+export function draftHTML(ui) {
+  const draft = ui.draft;
+  const summary = draftSummary(draft);
+  const offer = draft.offer.map((id, i) => cardHTML(CARD_BY_ID[id], {
+    action: 'draft-pick', keyHint: i + 1, extraClass: 'draft-offer',
+  })).join('');
+  const picked = draft.picks.map((id) => miniCardHTML(CARD_BY_ID[id])).join('')
+    || '<span class="hand-empty">No picks yet — your deck appears here, two copies per pick.</span>';
+  const curve = summary.curve.map((n, cost) => (
+    `<div class="curve-col"><div class="curve-bar" style="height:${Math.min(64, n * 9)}px"></div>`
+    + `<small>${cost === 8 ? '8+' : cost}</small><b>${n || ''}</b></div>`
+  )).join('');
+  const kw = Object.entries(summary.keywords)
+    .map(([k, n]) => `<span class="kw-chip">${KEYWORD_ICON[k]} ${KEYWORD_INFO[k].name} ×${n}</span>`).join(' ');
+  return `<div class="draft-screen">`
+    + `<header class="draft-head"><div><p class="title-kicker">🎴 Draft mode · build your own deck</p>`
+    + `<h2>Pick ${Math.min(draft.picks.length + 1, DRAFT_PICKS)} of ${DRAFT_PICKS} — choose 1, gain 2 copies</h2>`
+    + `<p class="draft-sub">Chase an element for home-lane and Resonance bonuses, or splash all three lanes. `
+    + `Deck so far: <b>${summary.cards}/24</b> cards · ${summary.units} units · ${summary.spells} spells</p></div>`
+    + `<div class="draft-tools"><button type="button" class="ghost-btn" data-action="draft-reroll" ${draft.rerolls ? '' : 'disabled'}>`
+    + `🔀 Reroll offer (${draft.rerolls} left)</button>`
+    + `<button type="button" class="ghost-btn" data-action="title">🏠 Title</button></div></header>`
+    + `<main class="draft-main"><section class="draft-offers">${offer}</section>`
+    + `<aside class="draft-side"><h3>Your deck taking shape</h3>`
+    + `<div class="element-split">`
+    + LANE_ORDER.map((el) => `<span class="split-chip element-${el}">${ELEMENTS[el].icon} ${ELEMENTS[el].name} <b>${summary.elements[el]}</b></span>`).join('')
+    + `</div><div class="curve">${curve}</div><p class="curve-label">Mana curve (cost → cards)</p>`
+    + `<div class="draft-kw">${kw || '<span class="dim">Keywords you draft will tally here.</span>'}</div>`
+    + `<p class="draft-rarity">Common ${summary.rarities.common} · Rare ${summary.rarities.rare} · `
+    + `Epic ${summary.rarities.epic} · Legendary ${summary.rarities.legendary}</p></aside></main>`
+    + `<footer class="draft-picked"><span class="foe-hand-label">Drafted picks (×2 copies each)</span>`
+    + `<div class="picked-row">${picked}</div></footer></div>`;
+}
+
+/** Codex: every card in the pool, filterable by element, with the keyword glossary. */
+export function codexHTML(ui) {
+  const filter = ui.codexFilter || 'all';
+  const shown = CARDS.filter((c) => filter === 'all' || c.element === filter);
+  const tabs = ['all', ...LANE_ORDER].map((f) => (
+    `<button type="button" class="difficulty${filter === f ? ' chosen' : ''}" data-action="codex-filter" data-id="${f}">`
+    + `${f === 'all' ? `All ${CARDS.length}` : `${ELEMENTS[f].icon} ${ELEMENTS[f].name}`}</button>`
+  )).join('');
+  const grid = shown.map((card) => cardHTML(card, { action: 'noop', extraClass: 'codex-card' })).join('');
+  const glossary = Object.entries(KEYWORD_INFO).map(([key, info]) => (
+    `<span class="kw-chip" title="${esc(info.text)}">${KEYWORD_ICON[key]} ${info.name}</span>`
+  )).join(' ');
+  return `<div class="codex-screen"><header class="draft-head"><div>`
+    + `<p class="title-kicker">📖 Card codex</p><h2>All ${CARDS.length} cards · 9 keywords</h2>`
+    + `<p class="draft-sub">${glossary}</p></div>`
+    + `<div class="draft-tools">${tabs}<button type="button" class="ghost-btn" data-action="title">🏠 Title</button></div></header>`
+    + `<main class="codex-grid">${grid}</main></div>`;
+}
+
+/** Opening mulligan overlay: toggle cards to swap, then confirm into round 1. */
+export function mulliganHTML(ui) {
+  const state = ui.game;
+  const hand = state.player.hand.map((id, i) => cardHTML(CARD_BY_ID[id], {
+    action: 'mulligan-toggle', keyHint: i + 1,
+    selected: (ui.mulliganSel || []).includes(i),
+    extraClass: (ui.mulliganSel || []).includes(i) ? 'mulligan-marked' : '',
+  })).join('');
+  const foe = state.opponent.hand.map((id) => miniCardHTML(CARD_BY_ID[id])).join('');
+  const n = (ui.mulliganSel || []).length;
+  return `<div class="mulligan-overlay"><div class="mulligan-panel">`
+    + `<p class="over-kicker">${esc(OPPONENTS[state.opponentIndex].name)} · opening hand</p>`
+    + `<h2>🃏 Mulligan</h2>`
+    + `<p class="over-line">Click any cards to swap them back into your deck for fresh draws — once only. `
+    + `Their hand is face-up too: <b>${state.opponent.hand.map((id) => esc(CARD_BY_ID[id].name)).join(', ')}</b>.</p>`
+    + `<div class="mulligan-foe">${foe}</div>`
+    + `<div class="mulligan-hand">${hand}</div>`
+    + `<div class="over-actions"><button type="button" class="start-duel" data-action="mulligan-confirm">`
+    + `${n ? `🔀 Swap ${n} card${n === 1 ? '' : 's'} & start` : '⚔️ Keep this hand & start'}</button></div>`
+    + `</div></div>`;
+}
+
+/** The Clash moment: banner plus staged floating numbers (live play animates via effects). */
+export function clashFxHTML(ui) {
+  if (!ui.clashBanner && !(ui.clashFx || []).length) return '';
+  const floats = (ui.clashFx || []).map((fx) => (
+    `<div class="float-text static ${fx.className}" style="left:${fx.x}px;top:${fx.y}px">${esc(fx.text)}</div>`
+  )).join('');
+  return `${ui.clashBanner ? '<div class="clash-banner">⚔️ THE CLASH ⚔️</div>' : ''}${floats}`;
+}
+
 export function renderStage(stage, ui) {
   let html = '';
   if (ui.screen === 'title') html = titleHTML(ui);
+  else if (ui.screen === 'draft') html = draftHTML(ui);
+  else if (ui.screen === 'codex') html = codexHTML(ui);
   else {
     html = battleHTML(ui);
     if (ui.screen === 'over') html += overHTML(ui);
+    if (ui.game && ui.game.phase === 'mulligan') html += mulliganHTML(ui);
   }
+  html += clashFxHTML(ui);
   if (ui.helpOpen) html += helpHTML();
   stage.innerHTML = html;
   const logLines = stage.querySelector('.log-lines');

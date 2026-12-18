@@ -64,6 +64,8 @@ export const sfx = {
   turn() { tone(440, 0.12, { type: 'triangle', gain: 0.1 }); tone(587, 0.16, { type: 'triangle', gain: 0.1, delay: 0.09 }); },
   victory() { [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.34, { type: 'triangle', gain: 0.14, delay: i * 0.14 })); },
   defeat() { [392, 330, 262, 196].forEach((f, i) => tone(f, 0.4, { type: 'triangle', gain: 0.12, delay: i * 0.17 })); },
+  clash() { noise(0.45, { gain: 0.26, lowpass: 700 }); tone(55, 0.5, { type: 'sine', gain: 0.3, slide: -18 }); tone(880, 0.2, { type: 'square', gain: 0.05, slide: -500, delay: 0.03 }); },
+  draft() { tone(587, 0.14, { type: 'triangle', gain: 0.12 }); tone(880, 0.2, { type: 'triangle', gain: 0.12, delay: 0.09 }); },
   error() { tone(160, 0.16, { type: 'square', gain: 0.07 }); },
 };
 

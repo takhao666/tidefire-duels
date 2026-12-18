@@ -7,6 +7,7 @@
 // vendored make.fun library, which summarises the source and embeds the screenshots for judging.
 //
 // Local check:  mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+// Rules check:  node tools/selftest.mjs && node tools/sim.mjs 60
 // Play locally: node serve.ts   (then open the printed localhost address)
 
 import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
@@ -35,7 +36,7 @@ if (existsSync(join(here, 'screenshots'))) {
 }
 
 // Fail loudly here rather than at judging time if the screenshot set is incomplete:
-// the bounty wants a title, a battle table, a victory and a defeat frame.
+// v2 hands in title, draft, Clash and victory frames (the full loop in four shots).
 const shots = existsSync(join(here, 'screenshots'))
   ? readdirSync(join(here, 'screenshots')).filter((name) => /\.(jpe?g|png)$/i.test(name)).sort()
   : [];

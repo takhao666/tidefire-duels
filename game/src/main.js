@@ -7,7 +7,8 @@
 
 import { CARD_BY_ID } from './cards.js';
 import { DIFFICULTIES, OPPONENTS } from './campaign.js';
-import { createGame, playBlocker, playCard, startRound } from './state.js';
+import { confirmMulligan, createGame, playBlocker, playCard, startRound } from './state.js';
+import { createDraft, draftPick, draftReroll } from './draft.js';
 import { resolveClash } from './combat.js';
 import { choosePlay } from './ai.js';
 import { renderStage } from './render.js';
@@ -24,6 +25,8 @@ const ui = {
   screen: 'title', game: null, opponentIndex: 0, difficulty: 'normal',
   selectedHand: null, busy: false, helpOpen: false, muted: false,
   message: '', campaignProgress: loadProgress(), seed: (Date.now() % 100000) + 1,
+  draft: null, draftedDeck: null, codexFilter: 'all', mulliganSel: [],
+  clashBanner: false, clashFx: [],
 };
 
 function loadProgress() {
@@ -43,12 +46,16 @@ function fitStage() {
 addEventListener('resize', fitStage);
 fitStage();
 
-function startDuel(opponentIndex) {
+function startDuel(opponentIndex, playerDeck = null) {
   ui.opponentIndex = opponentIndex;
   ui.seed += 1;
-  ui.game = createGame({ opponentIndex, difficulty: ui.difficulty, seed: ui.seed });
+  ui.game = createGame({
+    opponentIndex, difficulty: ui.difficulty, seed: ui.seed,
+    playerDeck: playerDeck || ui.draftedDeck, mulligan: true,
+  });
   ui.screen = 'battle';
   ui.selectedHand = null;
+  ui.mulliganSel = [];
   ui.busy = false;
   ui.message = `${OPPONENTS[opponentIndex].name} deploys after you. Their hand is face-up — read it, then commit.`;
   sfx.turn();
@@ -83,6 +90,10 @@ function presentEvents(events) {
       sfx.death();
     } else if (event.type === 'fatigue') {
       floatText(stage, heroEl(event.side), `-${event.amount} fatigue`, 'hero-damage');
+    } else if (event.type === 'bramble') {
+      floatText(stage, unitEl(event.uid) || laneEl(event.lane), '-1 🌵', 'damage');
+      shake(unitEl(event.uid));
+      sfx.hit();
     } else if (event.type === 'thornmail') {
       floatText(stage, unitEl(event.uid) || laneEl(event.lane), '-1 🌵', 'damage');
     }
@@ -105,7 +116,7 @@ function selectCard(index) {
 }
 
 function playIntoLane(lane) {
-  if (ui.screen !== 'battle' || ui.busy || ui.selectedHand === null) return;
+  if (ui.screen !== 'battle' || ui.busy || ui.selectedHand === null || ui.game.phase === 'mulligan') return;
   const blocker = playBlocker(ui.game, 'player', ui.selectedHand, lane);
   if (blocker) {
     ui.message = blocker;
@@ -125,7 +136,7 @@ function playIntoLane(lane) {
 }
 
 async function endTurn() {
-  if (ui.screen !== 'battle' || ui.busy || !ui.game || ui.game.winner) return;
+  if (ui.screen !== 'battle' || ui.busy || !ui.game || ui.game.winner || ui.game.phase === 'mulligan') return;
   ui.busy = true;
   ui.selectedHand = null;
   const skill = DIFFICULTIES[ui.game.difficulty].aiSkill;
@@ -149,8 +160,16 @@ async function endTurn() {
 
   if (!ui.game.winner) {
     ui.message = '⚔️ The Clash — every lane strikes at once!';
+    ui.clashBanner = true;
     render();
-    await sleep(420);
+    // Every unit lunges toward the enemy line before damage lands.
+    stage.querySelectorAll('.lane-side.foe .unit').forEach((el) => el.classList.add('lunge-down'));
+    stage.querySelectorAll('.lane-side.mine .unit').forEach((el) => el.classList.add('lunge-up'));
+    stage.querySelector('.battle')?.classList.add('stage-shake');
+    sfx.clash();
+    await sleep(760);
+    ui.clashBanner = false;
+    stage.querySelector('.battle')?.classList.remove('stage-shake');
     const events = resolveClash(ui.game);
     render();
     // Stagger the numbers lane by lane so the simultaneity still reads clearly.
@@ -204,6 +223,49 @@ const actions = {
   },
   'play-lane': (el) => playIntoLane(el.dataset.lane),
   'end-turn': () => { endTurn(); },
+  noop: () => {},
+  'open-draft': () => {
+    ui.seed += 1;
+    ui.draft = createDraft(ui.seed);
+    ui.screen = 'draft';
+    sfx.draft();
+    render();
+  },
+  'draft-pick': (el) => {
+    const cards = [...stage.querySelectorAll('.draft-offer')];
+    const index = cards.indexOf(el);
+    if (index < 0 || !ui.draft) return;
+    const deck = draftPick(ui.draft, index);
+    sfx.draft();
+    if (deck) {
+      ui.draftedDeck = deck;
+      ui.message = 'Draft complete — your 24-card deck is ready.';
+      startDuel(ui.opponentIndex, deck);
+    } else {
+      render();
+    }
+  },
+  'draft-reroll': () => { if (ui.draft && draftReroll(ui.draft)) { sfx.select(); render(); } },
+  'open-codex': () => { ui.screen = 'codex'; sfx.select(); render(); },
+  'codex-filter': (el) => { ui.codexFilter = el.dataset.id; sfx.select(); render(); },
+  'mulligan-toggle': (el) => {
+    const cards = [...stage.querySelectorAll('.mulligan-hand .card')];
+    const index = cards.indexOf(el);
+    if (index < 0) return;
+    ui.mulliganSel = ui.mulliganSel.includes(index)
+      ? ui.mulliganSel.filter((i) => i !== index)
+      : [...ui.mulliganSel, index];
+    sfx.select();
+    render();
+  },
+  'mulligan-confirm': () => {
+    if (!ui.game || ui.game.phase !== 'mulligan') return;
+    confirmMulligan(ui.game, ui.mulliganSel);
+    ui.mulliganSel = [];
+    ui.message = `Round 1: energy ${ui.game.player.maxEnergy}. Read their hand, then deploy.`;
+    sfx.turn();
+    render();
+  },
 };
 
 stage.addEventListener('click', (event) => {
@@ -224,7 +286,15 @@ addEventListener('keydown', (event) => {
   if (intent.type === 'help') { ui.helpOpen = true; render(); }
   else if (intent.type === 'mute') { ui.muted = toggleMute(); render(); }
   else if (intent.type === 'escape') { ui.selectedHand = null; render(); }
-  else if (intent.type === 'select') selectCard(intent.index);
+  else if (intent.type === 'select' && ui.screen === 'draft' && intent.index < 3) {
+    const el = stage.querySelectorAll('.draft-offer')[intent.index];
+    if (el) actions['draft-pick'](el);
+  } else if (intent.type === 'select' && ui.game && ui.game.phase === 'mulligan') {
+    const el = stage.querySelectorAll('.mulligan-hand .card')[intent.index];
+    if (el) actions['mulligan-toggle'](el);
+  } else if (intent.type === 'end-turn' && ui.game && ui.game.phase === 'mulligan') {
+    actions['mulligan-confirm']();
+  } else if (intent.type === 'select') selectCard(intent.index);
   else if (intent.type === 'lane') playIntoLane(intent.lane);
   else if (intent.type === 'end-turn' && ui.screen === 'battle') endTurn();
 });
